@@ -13,6 +13,9 @@ using RootedTrees
             @test length(ARKTreeIterator(partitions, 1)) == partitions
             @test length(ARKTreeIterator(partitions, 2)) == partitions^2
             @test length(ARKTreeIterator(partitions, 3)) == partitions * (partitions^2 + forks)
+            @test all(t -> iszero(root_color(t)), NPRKTreeIterator(partitions, 3))
+            @test sort([last(t.color_sequence) for t in NPRKTreeIterator(partitions, 2)]) ==
+                collect(0:(partitions - 1))
         end
         @test_throws DomainError NPRKTreeIterator(0, 1)
         @test_throws DomainError ARKTreeIterator(1, 0)
@@ -51,6 +54,14 @@ using RootedTrees
         # The nonzero root term fixes stages (1, 2). Its color-0 child has
         # stages (1, 1), then the grandchild uses stage 1 and the sibling stage 2.
         @test elementary_weight_nprk2(A, b, t) === 2
+
+        offset = Base.IdentityUnitRange(0:1)
+        offset_tree = ColoredRootedTree(offset, offset, true)
+        @test is_multi_colored(offset_tree, false)
+        @test !is_multi_colored(offset_tree, true)
+        @test !is_color_branching(offset_tree)
+        @test elementary_weight_nprk2(fill(1 // 2, 1, 1, 1), fill(1 // 1, 1, 1), offset_tree) == 1 // 2
+        @test iszero(residual_nprk2(fill(1 // 2, 1, 1, 1), fill(1 // 1, 1, 1), offset_tree))
     end
 
     @testset "Tableau dimensions and precision" begin
@@ -61,6 +72,9 @@ using RootedTrees
         @test elementary_weight_nprk2(A, b, one_node) === 1 // 1
         @test elementary_weight_nprk2(A, b, two_nodes) === 1 // 2
         @test elementary_weight_nprk2(view(A, :, :, :), view(b, :, :), two_nodes) === 1 // 2
+        A_abstract = reshape(Any[1 // 2], 1, 1, 1)
+        b_abstract = reshape(Real[1 // 1], 1, 1)
+        @test elementary_weight_nprk2(A_abstract, b_abstract, two_nodes) === 1 // 2
         @test elementary_weight_nprk2(Float32.(A), Float32.(b), two_nodes) === 0.5f0
         @test residual_nprk2(A, b, two_nodes) === 0 // 1
         @test_throws ArgumentError elementary_weight_nprk2(A, b, rootedtree([1, 2], [0, 2]))
@@ -76,6 +90,8 @@ using RootedTrees
             b_precise = fill(1 + perturbation, 1, 1)
             @test residual_nprk2(A, b_precise, one_node) == perturbation
         end
+        chain = rootedtree(collect(1:21), zeros(Int, 21))
+        @test residual_nprk2(zeros(Int, 1, 1, 1), zeros(Int, 1, 1), chain) == 1 // factorial(big(21))
     end
 
     @testset "Lobatto IIIA-IIIB embeddings" begin

@@ -49,16 +49,17 @@ placeholder, or to `false` to compare ARK node colors including the root.
 """
 function is_multi_colored(tree::ColoredRootedTree, root_color_fixed::Bool)
     colors = tree.color_sequence
-    first_color = root_color_fixed ? 2 : 1
-    length(colors) > first_color || return false
-    return any(i -> !isequal(colors[i], colors[first_color]), (first_color + 1):length(colors))
+    first_color = firstindex(colors) + Int(root_color_fixed)
+    first_color < lastindex(colors) || return false
+    return any(i -> !isequal(colors[i], colors[first_color]), (first_color + 1):lastindex(colors))
 end
 
 function _nprk_parent_index(levels, node)
     # In a depth-first sequence, the parent is the nearest preceding node one level up.
-    parent_level = levels[node] - 1
+    offset = firstindex(levels) - 1
+    parent_level = levels[offset + node] - 1
     for candidate in (node - 1):-1:1
-        levels[candidate] == parent_level && return candidate
+        levels[offset + candidate] == parent_level && return candidate
     end
     return 0
 end
@@ -71,13 +72,14 @@ the same parent. These trees give the nonlinear NPRK order conditions.
 """
 function is_color_branching(tree::ColoredRootedTree)
     levels, colors = tree.level_sequence, tree.color_sequence
+    color_offset = firstindex(colors) - 1
     first_child = zeros(Int, length(levels))
     for node in 2:length(levels)
         parent = _nprk_parent_index(levels, node)
         sibling = first_child[parent]
         if iszero(sibling)
             first_child[parent] = node
-        elseif !isequal(colors[sibling], colors[node])
+        elseif !isequal(colors[color_offset + sibling], colors[color_offset + node])
             return true
         end
     end
@@ -93,7 +95,8 @@ Compute the elementary weight of a nonempty, two-partition NPRK tree. For
 and second stage index of the parent. The root color is ignored.
 
 A malformed tableau, an empty tree or any other edge color raises
-`ArgumentError`. Computation uses the coefficient arithmetic.
+`ArgumentError`. Computation uses the coefficient arithmetic and enumerates
+`s^(2n)` assignments for a tree with `n > 1` nodes.
 
 # Examples
 
@@ -115,23 +118,36 @@ function elementary_weight_nprk2(A::AbstractArray, b::AbstractArray, tree::Color
     length(levels) == 1 && return sum(b)
 
     # Each node owns two stage indices. The edge color selects one of its parent's indices.
+    color_offset = firstindex(colors) - 1
     parent_slots = map(2:length(levels)) do node
         parent = _nprk_parent_index(levels, node)
-        (colors[node] == 0) === true && return 2 * parent - 1
-        (colors[node] == 1) === true && return 2 * parent
+        color = colors[color_offset + node]
+        (color == 0) === true && return 2 * parent - 1
+        (color == 1) === true && return 2 * parent
         throw(ArgumentError("NPRK edge colors must be 0 or 1"))
     end
-    T = promote_type(eltype(A), eltype(b))
-    weight = zero(T)
     stage_ranges = ntuple(_ -> Base.OneTo(s), 2 * length(levels))
-    for stages in Iterators.product(stage_ranges...)
-        term = one(T)
+    return sum(Iterators.product(stage_ranges...)) do stages
+        term = b[stages[1], stages[2]]
         for node in length(levels):-1:2
             term *= A[stages[parent_slots[node - 1]], stages[2 * node - 1], stages[2 * node]]
         end
-        weight += b[stages[1], stages[2]] * term
+        return term
     end
-    return weight
+end
+
+function _nprk_density(levels)
+    # Each child has its full subtree size by the time it is added to its parent.
+    sizes = ones(Int, length(levels))
+    for node in length(levels):-1:2
+        sizes[_nprk_parent_index(levels, node)] += sizes[node]
+    end
+    density = 1
+    for size in sizes
+        density, overflow = Base.Checked.mul_with_overflow(density, size)
+        overflow && return prod(big, sizes)
+    end
+    return density
 end
 
 """
@@ -140,7 +156,9 @@ end
 Return the absolute difference between [`elementary_weight_nprk2`](@ref) and
 the exact reciprocal of the tree's [`density`](@ref). The result is unscaled
 by the tree's symmetry and uses the coefficient arithmetic for subtraction.
+The density is widened to `BigInt` if its exact value exceeds `Int`.
 """
 function residual_nprk2(A::AbstractArray, b::AbstractArray, tree::ColoredRootedTree)
-    return abs(elementary_weight_nprk2(A, b, tree) - 1 // density(tree))
+    weight = elementary_weight_nprk2(A, b, tree)
+    return abs(weight - 1 // _nprk_density(tree.level_sequence))
 end
