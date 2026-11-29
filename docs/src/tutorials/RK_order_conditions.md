@@ -29,7 +29,7 @@ is assumed, which reduces all analysis to autonomous problems.
 The step from ``u^{n}`` to ``u^{n+1}`` is given by
 ```math
 \begin{aligned}
-  y^i &= u^n + \Delta t \sum_j a_{i,j} f(t^n + c_i \Delta t, y^i), \\
+  y^i &= u^n + \Delta t \sum_j a_{i,j} f(t^n + c_j \Delta t, y^j), \\
   u^{n+1} &= u^n + \Delta t \sum_i b_{i} f(t^n + c_i \Delta t, y^i),
 \end{aligned}
 ```
@@ -99,10 +99,10 @@ this enables automatic differentiation (AD) and symbolic computations.
 ### Symbolic computations
 
 For example, you can determine the order conditions symbolically as follows.
-```@setup
+```@setup rk_order_conditions
 using SymPy # download required python stuff silently
 ```
-```@example
+```@example rk_order_conditions
 using RootedTrees, SymPy
 
 s = 3 # number of stages

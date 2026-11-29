@@ -31,47 +31,28 @@ concurrency:
 
 jobs:
   build:
+    name: "Build and Deploy Documentation"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: julia-actions/setup-julia@v2
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
           show-versioninfo: true
-      - uses: julia-actions/cache@v2
-      - uses: julia-actions/julia-buildpkg@v1
-        env:
-          PYTHON: ""
+      - uses: julia-actions/cache@v3
+      # The RK order conditions tutorial loads SymPy (via PyCall). Setting
+      # `PYTHON: ""` forces PyCall to build against the private Conda.jl Python
+      # into which SymPy installs `sympy`, instead of the system `python3` on
+      # the runner (which has no usable `libpython`/`sympy`). The shared
+      # SciML reusable documentation workflow does not set this, so this job is
+      # kept self-contained.
       - name: Install dependencies
-        run: julia --project=docs/ -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
         env:
           PYTHON: ""
-      - name: Fix weird Conda.jl/PyCall.jl/SymPy.jl build error
-        env:
-          PYTHON: ""
-        shell: julia --color=yes {0}
-        run: |
-          using Pkg
-          Pkg.activate("docs")
-          println("Try instantiating the docs environment")
-          try
-            Pkg.instantiate()
-            println("Successfully instantiated the docs environment")
-          catch e
-            display(e)
-          end
-          println("Try building SymPy")
-          try
-            Pkg.build("SymPy")
-            import SymPy
-            println("Successfully built SymPy")
-          catch e
-            display(e)
-          end
+        run: julia --color=yes --project=docs/ -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
       - name: Build and deploy documentation
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # For authentication with GitHub Actions token
-          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }} # For authentication with SSH deploy key
-          GKSwstype: "100" # https://discourse.julialang.org/t/generation-of-documentation-fails-qt-qpa-xcb-could-not-connect-to-display/60988
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
           PYTHON: ""
-        run: julia --project=docs --color=yes docs/make.jl
+        run: julia --color=yes --project=docs/ docs/make.jl

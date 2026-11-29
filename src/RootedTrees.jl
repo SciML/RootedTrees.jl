@@ -1,24 +1,25 @@
-module RootedTrees
+"""
+    RootedTrees
 
-@doc read(joinpath(dirname(@__DIR__), "README.md"), String) RootedTrees
+Construct rooted and colored rooted trees, enumerate their combinatorial
+structures, and evaluate order conditions for time-integration methods.
+"""
+module RootedTrees
 
 using LinearAlgebra: dot
 
-using LaTeXStrings: latexstring
+using LaTeXStrings: LaTeXStrings, latexstring
 
 using Latexify: Latexify
+using PrecompileTools: @compile_workload, @setup_workload
 using Preferences: @set_preferences!, @load_preference
 using RecipesBase: RecipesBase
 
-if !isdefined(Base, :get_extension)
-    using Requires: @require
-end
-
 export RootedTree, rootedtree, rootedtree!, RootedTreeIterator,
-       ColoredRootedTree, BicoloredRootedTree, BicoloredRootedTreeIterator
+    ColoredRootedTree, BicoloredRootedTree, BicoloredRootedTreeIterator
 
 export butcher_representation, elementary_differential_latexstring,
-       elementary_weight_latexstring
+    elementary_weight_latexstring, elementary_differential
 
 export α, β, γ, density, σ, symmetry, order, root_color
 
@@ -31,9 +32,9 @@ export count_trees
 export subtrees, SubtreeIterator
 
 export partition_forest,
-       PartitionForestIterator,
-       partition_skeleton,
-       all_partitions, PartitionIterator
+    PartitionForestIterator,
+    partition_skeleton,
+    all_partitions, PartitionIterator
 
 export all_splittings, SplittingIterator
 
@@ -44,11 +45,36 @@ abstract type AbstractRootedTree end
 """
     RootedTree(level_sequence, is_canonical::Bool=false)
 
-Represents a rooted tree using its level sequence.
+Represent a rooted tree using its level sequence.
+
+# Fields
+
+- `level_sequence`: Integer level of every node in depth-first order. The first
+  entry is the root level; every later entry must be larger than the root level
+  and at most one greater than its predecessor.
+- `iscanonical`: Whether `level_sequence` is already in the package's canonical
+  ordering. Call [`rootedtree`](@ref) when this invariant is not known.
+
+# Arguments
+
+- `level_sequence`: An integer vector that stores the tree representation.
+- `is_canonical=false`: Whether the caller guarantees canonical ordering.
 
 !!! warning
     This is a low-overhead and unsafe constructor. Please consider calling
     [`rootedtree`](@ref) instead.
+
+# Examples
+
+```jldoctest
+julia> t = rootedtree([1, 2, 2]);
+
+julia> t.level_sequence
+3-element Vector{Int64}:
+ 1
+ 2
+ 2
+```
 
 # References
 
@@ -61,10 +87,14 @@ struct RootedTree{T <: Integer, V <: AbstractVector{T}} <: AbstractRootedTree
     level_sequence::V
     iscanonical::Bool
 
-    function RootedTree(level_sequence::V,
-                        iscanonical::Bool = false) where {T <: Integer,
-                                                          V <: AbstractVector{T}}
-        new{T, V}(level_sequence, iscanonical)
+    function RootedTree(
+            level_sequence::V,
+            iscanonical::Bool = false
+        ) where {
+            T <: Integer,
+            V <: AbstractVector{T},
+        }
+        return new{T, V}(level_sequence, iscanonical)
     end
 end
 
@@ -73,6 +103,27 @@ end
 
 Construct a canonical [`RootedTree`](@ref) object from a `level_sequence`, i.e.,
 a vector of integers representing the levels of each node of the tree.
+
+# Arguments
+
+- `level_sequence`: An integer vector satisfying the rooted-tree level-sequence
+  rules. The input is not mutated.
+
+# Returns
+
+- `RootedTree`: Canonical rooted tree backed by a copy of `level_sequence`.
+
+# Throws
+
+- `ArgumentError`: If `level_sequence` is not a valid rooted-tree level
+  sequence.
+
+# Examples
+
+```jldoctest
+julia> rootedtree([1, 2, 3, 2]) |> butcher_representation
+"[[τ]τ]"
+```
 
 # References
 
@@ -86,7 +137,7 @@ function rootedtree(level_sequence::AbstractVector)
         throw(ArgumentError("The level sequence $level_sequence does not represent a rooted tree."))
     end
 
-    canonical_representation(RootedTree(level_sequence))
+    return canonical_representation(RootedTree(level_sequence))
 end
 
 # check whether the level sequence represents a rooted tree
@@ -97,8 +148,10 @@ end
 
     root = first(level_sequence)
     prev = root
-    for level in view(level_sequence,
-                      (firstindex(level_sequence) + 1):lastindex(level_sequence))
+    for level in view(
+            level_sequence,
+            (firstindex(level_sequence) + 1):lastindex(level_sequence)
+        )
         if (level <= root) || (level > prev + 1)
             return false
         end
@@ -114,6 +167,15 @@ end
 Construct a canonical [`RootedTree`](@ref) object from a `level_sequence` which
 may be modified in this process. See also [`rootedtree`](@ref).
 
+# Arguments
+
+- `level_sequence`: A mutable integer vector satisfying the rooted-tree
+  level-sequence rules. Its contents may be reordered in place.
+
+# Returns
+
+- `RootedTree`: Canonical rooted tree backed by `level_sequence`.
+
 !!! warning
     This may modify the `level_sequence` and further modifications of the
     `level_sequence` may invalidate the rooted tree returned by this function.
@@ -127,7 +189,7 @@ may be modified in this process. See also [`rootedtree`](@ref).
   [DOI: 10.1137/0209055](https://doi.org/10.1137/0209055)
 """
 function rootedtree!(level_sequence::AbstractVector)
-    canonical_representation!(RootedTree(level_sequence))
+    return canonical_representation!(RootedTree(level_sequence))
 end
 
 iscanonical(t::RootedTree) = t.iscanonical
@@ -191,8 +253,10 @@ of `t_dst` is set. Use with caution!
     This function is considered to be an internal implementation detail and
     will not necessarily be stable.
 """
-@inline function unsafe_copyto!(t_dst::RootedTree, dst_offset,
-                                t_src::RootedTree, src_offset, N)
+@inline function unsafe_copyto!(
+        t_dst::RootedTree, dst_offset,
+        t_src::RootedTree, src_offset, N
+    )
     copyto!(t_dst.level_sequence, dst_offset, t_src.level_sequence, src_offset, N)
     return t_dst
 end
@@ -224,7 +288,7 @@ end
 
 function Base.show(io::IO, t::RootedTree{T}) where {T}
     printing_style = @load_preference("printing_style", "sequence")
-    if printing_style == "butcher"
+    return if printing_style == "butcher"
         print(io, butcher_representation(t))
     else
         print(io, "RootedTree{", T, "}: ")
@@ -247,7 +311,7 @@ function set_printing_style(style::String)
         throw(ArgumentError("Invalid printing style: \"$(style)\""))
     end
 
-    @set_preferences!("printing_style"=>style)
+    return @set_preferences!("printing_style" => style)
 end
 
 # comparison
@@ -370,7 +434,7 @@ i.e., the one with lexicographically biggest level sequence.
 See also [`canonical_representation!`](@ref).
 """
 function canonical_representation(t::AbstractRootedTree)
-    canonical_representation!(copy(t))
+    return canonical_representation!(copy(t))
 end
 
 # A very simple implementation of `canonical_representation!` could read as
@@ -422,8 +486,10 @@ function canonical_representation!(t::RootedTree, buffer = similar(t.level_seque
 
         # We found a complete subtree
         subtree = RootedTree(view(t.level_sequence, subtree_root_index:subtree_last_index))
-        canonical_representation!(subtree,
-                                  view(buffer, subtree_root_index:subtree_last_index))
+        canonical_representation!(
+            subtree,
+            view(buffer, subtree_root_index:subtree_last_index)
+        )
 
         subtree_root_index = subtree_last_index + 1
         number_of_subtrees += 1
@@ -446,29 +512,47 @@ function canonical_representation!(t::RootedTree, buffer = similar(t.level_seque
             subtree1_last_index = 0
             subtree2_last_index = 0
             while subtree1_root_index <= subtree_last_index_to_sort
-                subtree1_last_index = _subtree_last_index(subtree1_root_index,
-                                                          t.level_sequence)
+                subtree1_last_index = _subtree_last_index(
+                    subtree1_root_index,
+                    t.level_sequence
+                )
                 subtree2_last_index = subtree1_last_index
 
                 # Search the next complete subtree
                 subtree1_last_index == subtree_last_index_to_sort && break
 
                 subtree2_root_index = subtree1_last_index + 1
-                subtree2_last_index = _subtree_last_index(subtree2_root_index,
-                                                          t.level_sequence)
+                subtree2_last_index = _subtree_last_index(
+                    subtree2_root_index,
+                    t.level_sequence
+                )
 
                 # Swap the subtrees if they are not sorted correctly
-                subtree1 = RootedTree(view(t.level_sequence,
-                                           subtree1_root_index:subtree1_last_index))
-                subtree2 = RootedTree(view(t.level_sequence,
-                                           subtree2_root_index:subtree2_last_index))
+                subtree1 = RootedTree(
+                    view(
+                        t.level_sequence,
+                        subtree1_root_index:subtree1_last_index
+                    )
+                )
+                subtree2 = RootedTree(
+                    view(
+                        t.level_sequence,
+                        subtree2_root_index:subtree2_last_index
+                    )
+                )
                 if isless(subtree1, subtree2)
-                    copyto!(buffer, 1, t.level_sequence, subtree1_root_index,
-                            order(subtree1) + order(subtree2))
-                    copyto!(t.level_sequence, subtree1_root_index, buffer,
-                            order(subtree1) + 1, order(subtree2))
-                    copyto!(t.level_sequence, subtree1_root_index + order(subtree2), buffer,
-                            1, order(subtree1))
+                    copyto!(
+                        buffer, 1, t.level_sequence, subtree1_root_index,
+                        order(subtree1) + order(subtree2)
+                    )
+                    copyto!(
+                        t.level_sequence, subtree1_root_index, buffer,
+                        order(subtree1) + 1, order(subtree2)
+                    )
+                    copyto!(
+                        t.level_sequence, subtree1_root_index + order(subtree2), buffer,
+                        1, order(subtree1)
+                    )
                     # `subtree1_root_index` will be updated below using `subtree1_last_index`.
                     # Thus, we need to adapt this variable here.
                     subtree1_last_index = subtree1_root_index + order(subtree2) - 1
@@ -485,7 +569,7 @@ function canonical_representation!(t::RootedTree, buffer = similar(t.level_seque
         end
     end
 
-    RootedTree(t.level_sequence, true)
+    return RootedTree(t.level_sequence, true)
 end
 
 @inline function _subtree_last_index(subtree_root_index, level_sequence)
@@ -513,7 +597,7 @@ function canonical_representation!(t::RootedTree{Int, Vector{Int}})
     else
         buffer = similar(t.level_sequence)
     end
-    canonical_representation!(t, buffer)
+    return canonical_representation!(t, buffer)
 end
 
 """
@@ -543,7 +627,7 @@ set to `root`.
 """
 function normalize_root!(t::AbstractRootedTree, root = one(eltype(t.level_sequence)))
     t.level_sequence .+= root - first(t.level_sequence)
-    t
+    return t
 end
 
 """
@@ -552,23 +636,56 @@ end
 Iterator over all rooted trees of given `order`. The returned trees are views to
 an internal tree modified during the iteration. If the returned trees shall be
 stored or modified during the iteration, a `copy` has to be made.
+
+# Arguments
+
+- `order`: Number of nodes in every yielded tree.
+
+# Iterator interface
+
+This iterator implements `iterate`, `eltype`, and `length`. Iteration reuses
+one mutable tree buffer; copy a yielded tree before retaining it. Computing
+`length` enumerates the trees.
+
+# Examples
+
+```jldoctest
+julia> trees = collect(RootedTreeIterator(2));
+
+julia> length(trees)
+1
+
+julia> butcher_representation(first(trees))
+"[τ]"
+```
 """
 struct RootedTreeIterator{T <: Integer}
     order::T
     t::RootedTree{T, Vector{T}}
 
     function RootedTreeIterator(order::T) where {T <: Integer}
-        new{T}(order, RootedTree(Vector{T}(one(T):order), true))
+        return new{T}(order, RootedTree(Vector{T}(one(T):order), true))
     end
 end
 
-Base.IteratorSize(::Type{<:RootedTreeIterator}) = Base.SizeUnknown()
 Base.eltype(::Type{RootedTreeIterator{T}}) where {T} = RootedTree{T, Vector{T}}
 
 @inline function Base.iterate(iter::RootedTreeIterator{T}) where {T}
     iter.t.level_sequence[:] = one(T):(iter.order)
-    (iter.t, iter.order <= 0)
+    return (iter.t, iter.order <= 0)
 end
+
+function _iteration_length(iter)
+    result = iterate(iter)
+    count = 0
+    while !isnothing(result)
+        count += 1
+        result = iterate(iter, last(result))
+    end
+    return count
+end
+
+Base.length(iter::RootedTreeIterator) = _iteration_length(iter)
 
 @inline function Base.iterate(iter::RootedTreeIterator{T}, state) where {T}
     state && return nothing
@@ -594,13 +711,32 @@ end
         iter.t.level_sequence[i] = iter.t.level_sequence[i - (p - q)]
     end
 
-    (iter.t, false)
+    return (iter.t, false)
 end
 
 """
     count_trees(order)
 
-Counts all rooted trees of `order`.
+Count all rooted trees with `order` nodes.
+
+# Arguments
+
+- `order::Integer`: Number of nodes in each tree. Must be nonnegative.
+
+# Returns
+
+- `Int`: Number of canonical rooted trees of the requested order.
+
+# Throws
+
+- `ArgumentError`: If `order` is negative.
+
+# Examples
+
+```jldoctest
+julia> count_trees(4)
+4
+```
 """
 function count_trees(order)
     order < 0 && throw(ArgumentError("The `order` must be at least zero."))
@@ -609,7 +745,7 @@ function count_trees(order)
     for _ in RootedTreeIterator(order)
         num += 1
     end
-    num
+    return num
 end
 
 # subtrees
@@ -621,6 +757,27 @@ tree `t`.
 Similar to [`RootedTreeIterator`](@ref), you should `copy` the iterates
 if you want to store or modify them during the iteration since they may be
 views to internal caches.
+
+# Arguments
+
+- `t`: Rooted tree whose child subtrees should be traversed.
+
+# Iterator interface
+
+This lazy iterator guarantees the two-argument `iterate` protocol. It yields
+each subtree rooted at a child of `t` in level-sequence order. The yielded trees
+may share storage with `t`; copy a value before retaining or mutating it.
+
+Use a `for` loop or a manual `iterate` consumer. This type does not guarantee
+`length` or `eltype` and is therefore not intended to be materialized with
+`collect`.
+
+# Examples
+
+```jldoctest
+julia> sum(1 for _ in SubtreeIterator(rootedtree([1, 2, 2])))
+2
+```
 """
 struct SubtreeIterator{Tree <: AbstractRootedTree}
     t::Tree
@@ -632,7 +789,7 @@ end
 
 @inline function Base.iterate(subtrees::SubtreeIterator{<:RootedTree})
     subtree_root_index = firstindex(subtrees.t.level_sequence) + 1
-    iterate(subtrees, subtree_root_index)
+    return iterate(subtrees, subtree_root_index)
 end
 
 @inline function Base.iterate(subtrees::SubtreeIterator{<:RootedTree}, subtree_root_index)
@@ -645,9 +802,11 @@ end
 
     # find the next complete subtree
     subtree_last_index = _subtree_last_index(subtree_root_index, level_sequence)
-    subtree = RootedTree(view(level_sequence, subtree_root_index:subtree_last_index),
-                         # if t is in canonical representation, its subtrees are, too
-                         iscanonical(subtrees.t))
+    subtree = RootedTree(
+        view(level_sequence, subtree_root_index:subtree_last_index),
+        # if t is in canonical representation, its subtrees are, too
+        iscanonical(subtrees.t)
+    )
 
     return (subtree, subtree_last_index + 1)
 end
@@ -655,9 +814,25 @@ end
 """
     subtrees(t::RootedTree)
 
-Returns a vector of all subtrees of `t`.
+Return an allocated vector containing all child subtrees of `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree to decompose.
+
+# Returns
+
+- `Vector{<:RootedTree}`: One tree for each child subtree of `t`. The result is
+  independent of `t` and can be retained safely.
 
 See also [`SubtreeIterator`](@ref).
+
+# Examples
+
+```jldoctest
+julia> length(subtrees(rootedtree([1, 2, 2])))
+2
+```
 """
 function subtrees(t::RootedTree)
     subtr = typeof(t)[]
@@ -675,7 +850,7 @@ function subtrees(t::RootedTree)
         end
         i += 1
     end
-    push!(subtr, RootedTree(t.level_sequence[start:end]))
+    return push!(subtr, RootedTree(t.level_sequence[start:end]))
 end
 
 # partitions
@@ -686,8 +861,32 @@ Form the partition forest of the rooted tree `t` where edges marked with `false`
 in the `edge_set` are removed. The ith value in the Boolean iterable `edge_set`
 corresponds to the edge connecting node `i+1` in the level sequence to its parent.
 
+# Arguments
+
+- `t::RootedTree`: Rooted tree to partition.
+- `edge_set`: Boolean iterable of length `order(t) - 1`; `false` removes the
+  corresponding edge and `true` keeps it.
+
+# Returns
+
+- `Vector{<:RootedTree}`: Connected trees in the partition forest, ordered from
+  the deepest removed subtree to the remaining tree.
+
+# Throws
+
+- `AssertionError`: If `edge_set` does not have one entry per non-root node.
+
 See also [`partition_skeleton`](@ref), [`PartitionIterator`](@ref), and
 [`PartitionForestIterator`](@ref).
+
+# Examples
+
+```jldoctest
+julia> forest = partition_forest(rootedtree([1, 2, 2]), Bool[false, true]);
+
+julia> length(forest)
+2
+```
 
 # References
 
@@ -729,7 +928,7 @@ function partition_forest!(forest, level_sequence, edge_set)
 
         edge_to_remove = findlast(==(false), edge_set)
     end
-    push!(forest, rootedtree!(copy(level_sequence)))
+    return push!(forest, rootedtree!(copy(level_sequence)))
 end
 
 """
@@ -740,6 +939,26 @@ tree `t`.
 Similar to [`RootedTreeIterator`](@ref), you should `copy` the iterates
 if you want to store or modify them during the iteration since they may be
 views to internal caches.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Tree whose partition forests are enumerated.
+- `edge_set`: Boolean vector of length `order(t) - 1`. Each `false` edge is
+  removed in the next forest.
+
+# Iterator interface
+
+This iterator implements `iterate`, `eltype`, and `length`. It yields one tree
+for each possible forest obtained by removing a suffix-compatible set of
+edges. The yielded tree uses internal working storage; copy it before storing
+it.
+
+# Examples
+
+```jldoctest
+julia> length(PartitionForestIterator(rootedtree([1, 2, 2]), Bool[false, true]))
+2
+```
 
 See also [`partition_forest`](@ref), [`partition_skeleton`](@ref), and
 [`PartitionIterator`](@ref).
@@ -761,15 +980,14 @@ end
 function PartitionForestIterator(t::AbstractRootedTree, edge_set)
     t_iter = copy(t)
     t_temp = copy(t)
-    PartitionForestIterator(t_iter, t_temp, copy(edge_set))
+    return PartitionForestIterator(t_iter, t_temp, copy(edge_set))
 end
 
-Base.IteratorSize(::Type{<:PartitionForestIterator}) = Base.HasLength()
 Base.length(forest::PartitionForestIterator) = count(==(false), forest.edge_set) + 1
 Base.eltype(::Type{PartitionForestIterator{Tree}}) where {Tree} = Tree
 
 @inline function Base.iterate(forest::PartitionForestIterator)
-    iterate(forest, lastindex(forest.edge_set))
+    return iterate(forest, lastindex(forest.edge_set))
 end
 
 @inline function Base.iterate(forest::PartitionForestIterator, search_start)
@@ -831,7 +1049,31 @@ Form the partition skeleton of the rooted tree `t`, i.e., the rooted tree
 obtained by contracting each tree of the partition forest to a single vertex
 and re-establishing the edges removed to obtain the partition forest.
 
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to partition.
+- `edge_set`: Boolean iterable of length `order(t) - 1`; the same convention as
+  [`partition_forest`](@ref) is used.
+
+# Returns
+
+- `AbstractRootedTree`: Canonical partition skeleton with the same concrete tree
+  type as `t`.
+
+# Throws
+
+- `AssertionError`: If `edge_set` does not have one entry per non-root node.
+
 See also [`partition_forest`](@ref) and [`PartitionIterator`](@ref).
+
+# Examples
+
+```jldoctest
+julia> skeleton = partition_skeleton(rootedtree([1, 2, 2]), Bool[false, true]);
+
+julia> order(skeleton)
+2
+```
 
 # References
 
@@ -884,7 +1126,7 @@ function partition_skeleton!(skeleton::AbstractRootedTree, edge_set)
 
     # The level sequence `level_sequence` will not automatically be a canonical
     # representation.
-    canonical_representation!(skeleton)
+    return canonical_representation!(skeleton)
 end
 
 """
@@ -894,7 +1136,23 @@ Create all partition forests and skeletons of a rooted tree `t`. This returns
 vectors of the return values of [`partition_forest`](@ref) and
 [`partition_skeleton`](@ref) when looping over all possible edge sets.
 
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose edge partitions should be enumerated.
+
+# Returns
+
+- `NamedTuple`: A pair of vectors `(forests, skeletons)`. Corresponding entries
+  describe the same edge set, and there are `2^(order(t) - 1)` entries.
+
 See also [`PartitionIterator`](@ref).
+
+# Examples
+
+```jldoctest
+julia> length(all_partitions(rootedtree([1, 2, 2])).forests)
+4
+```
 
 # References
 
@@ -927,7 +1185,7 @@ function binary_digits!(digits::Vector{Bool}, n::Int)
         digits[i] = n & bit > 0
         bit = bit << 1
     end
-    digits
+    return digits
 end
 
 """
@@ -939,6 +1197,23 @@ In particular, the partition forest may only be realized as an iterator.
 Similar to [`RootedTreeIterator`](@ref), you should `copy` the iterates
 if you want to store or modify them during the iteration since they may be
 views to internal caches.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree whose partitions should be enumerated.
+
+# Iterator interface
+
+This iterator implements `iterate`, `eltype`, and `length`. Each value is a
+`(forest_iterator, skeleton)` pair. The forest iterator and skeleton use
+working storage and must be copied before being retained across iterations.
+
+# Examples
+
+```jldoctest
+julia> length(PartitionIterator(rootedtree([1, 2, 2])))
+4
+```
 
 See also [`partition_forest`](@ref), [`partition_skeleton`](@ref),
 and [`PartitionForestIterator`](@ref).
@@ -967,8 +1242,10 @@ function PartitionIterator(t::AbstractRootedTree)
     t_forest = similar(t)
     t_temp_forest = similar(t)
     forest = PartitionForestIterator(t_forest, t_temp_forest, edge_set_tmp)
-    PartitionIterator{typeof(t), typeof(skeleton)}(t, forest, skeleton, edge_set,
-                                                   edge_set_tmp)
+    return PartitionIterator{typeof(t), typeof(skeleton)}(
+        t, forest, skeleton, edge_set,
+        edge_set_tmp
+    )
 end
 
 # Allocate global buffer for `PartitionIterator` for each thread
@@ -1009,20 +1286,23 @@ function PartitionIterator(t::RootedTree{Int, Vector{Int}})
     t_forest = RootedTree(buffer_forest_t, true)
     t_temp_forest = RootedTree(level_sequence, true)
     forest = PartitionForestIterator(t_forest, t_temp_forest, edge_set_tmp)
-    PartitionIterator{typeof(t), RootedTree{Int, Vector{Int}}}(t, forest, skeleton,
-                                                               edge_set, edge_set_tmp)
+    return PartitionIterator{typeof(t), RootedTree{Int, Vector{Int}}}(
+        t, forest, skeleton,
+        edge_set, edge_set_tmp
+    )
 end
 
-Base.IteratorSize(::Type{<:PartitionIterator}) = Base.HasLength()
 Base.length(partitions::PartitionIterator) = 2^length(partitions.edge_set)
-function Base.eltype(::Type{PartitionIterator{TreeInput, TreeOutput}}) where {TreeInput,
-                                                                              TreeOutput}
-    Tuple{PartitionForestIterator{TreeOutput}, TreeOutput}
+function Base.eltype(::Type{PartitionIterator{TreeInput, TreeOutput}}) where {
+        TreeInput,
+        TreeOutput,
+    }
+    return Tuple{PartitionForestIterator{TreeOutput}, TreeOutput}
 end
 
 @inline function Base.iterate(partitions::PartitionIterator)
     edge_set_value = 0
-    iterate(partitions, edge_set_value)
+    return iterate(partitions, edge_set_value)
 end
 
 @inline function Base.iterate(partitions::PartitionIterator, edge_set_value)
@@ -1055,15 +1335,19 @@ end
     unsafe_resize!(forest.t_temp, order(t))
     copy!(forest.t_temp, t)
 
-    ((forest, skeleton), edge_set_value + 1)
+    return ((forest, skeleton), edge_set_value + 1)
 end
 
 # necessary for simple and convenient use since the iterates may be modified
-function Base.collect(partitions::PartitionIterator{TreeInput,
-                                                    TreeOutput}) where {
-                                                                        TreeInput,
-                                                                        TreeOutput
-                                                                        }
+function Base.collect(
+        partitions::PartitionIterator{
+            TreeInput,
+            TreeOutput,
+        }
+    ) where {
+        TreeInput,
+        TreeOutput,
+    }
     iterates = Vector{Tuple{Vector{TreeOutput}, TreeOutput}}()
     sizehint!(iterates, length(partitions))
     for (forest, skeleton) in partitions
@@ -1079,7 +1363,23 @@ end
 Create all splitting forests and subtrees associated to ordered subtrees of a
 rooted tree `t`.
 
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose ordered subtrees define the splittings.
+
+# Returns
+
+- `NamedTuple`: Vectors `forests` and `subtrees`, with matching entries for
+  every valid ordered splitting.
+
 See also [`SplittingIterator`](@ref).
+
+# Examples
+
+```jldoctest
+julia> length(all_splittings(rootedtree([1, 2, 2])).forests)
+5
+```
 
 # References
 
@@ -1139,6 +1439,23 @@ end
 Iterator over all splitting forests and subtrees of the rooted tree `t`.
 This is basically an iterator version of [`all_splittings`](@ref).
 
+# Arguments
+
+- `t`: Rooted tree whose ordered subtrees define the splittings.
+
+# Iterator interface
+
+This iterator implements `iterate`, `eltype`, and `length`. Each iterate is a
+`(forest, subtree)` pair. The `forest` vector and its trees are mutable working
+storage; copy values that must outlive the next iteration.
+
+# Examples
+
+```jldoctest
+julia> first(collect(SplittingIterator(rootedtree([1, 2, 2]))))[2] isa RootedTree
+true
+```
+
 See also [`partition_forest`](@ref) and [`partition_skeleton`](@ref).
 
 # References
@@ -1156,16 +1473,16 @@ struct SplittingIterator{T <: RootedTree}
 
     function SplittingIterator(t::T) where {T <: RootedTree}
         node_set = zeros(Bool, order(t))
-        new{T}(t, node_set, 2^order(t) - 1)
+        return new{T}(t, node_set, 2^order(t) - 1)
     end
 end
 
-Base.IteratorSize(::Type{<:SplittingIterator}) = Base.SizeUnknown()
 Base.eltype(::Type{SplittingIterator{T}}) where {T} = Tuple{Vector{T}, T}
+Base.length(splittings::SplittingIterator) = _iteration_length(splittings)
 
 @inline function Base.iterate(splittings::SplittingIterator)
     node_set_value = 0
-    iterate(splittings, node_set_value)
+    return iterate(splittings, node_set_value)
 end
 
 @inline function Base.iterate(splittings::SplittingIterator, node_set_value)
@@ -1227,7 +1544,23 @@ end
 """
     order(t::AbstractRootedTree)
 
-The `order` of a rooted tree `t`, i.e., the length of its level sequence.
+Return the `order` of a rooted tree `t`, i.e., the number of nodes in its level
+sequence.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to inspect.
+
+# Returns
+
+- `Int`: Number of nodes in `t`.
+
+# Examples
+
+```jldoctest
+julia> order(rootedtree([1, 2, 2]))
+3
+```
 """
 order(t::AbstractRootedTree) = length(t.level_sequence)
 
@@ -1237,6 +1570,22 @@ order(t::AbstractRootedTree) = length(t.level_sequence)
 
 The symmetry `σ` of a rooted tree `t`, i.e., the order of the group of automorphisms
 on a particular labelling (of the vertices) of `t`.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to inspect. It is canonicalized if
+  necessary without modifying the input.
+
+# Returns
+
+- `Integer`: Symmetry factor of `t`.
+
+# Examples
+
+```jldoctest
+julia> symmetry(rootedtree([1, 2, 2]))
+2
+```
 
 Reference: Section 301 of
 - Butcher, John Charles.
@@ -1271,7 +1620,7 @@ function symmetry(t::AbstractRootedTree)
             num_same_subtrees += 1
         else
             result *= factorial(num_same_subtrees) *
-                      symmetry(previous_subtree)^num_same_subtrees
+                symmetry(previous_subtree)^num_same_subtrees
             num_same_subtrees = 1
         end
 
@@ -1283,6 +1632,20 @@ function symmetry(t::AbstractRootedTree)
     return result
 end
 
+"""
+    σ(t::AbstractRootedTree)
+
+Alias for [`symmetry`](@ref). Return the order of the automorphism group of the
+rooted tree `t`.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to inspect.
+
+# Returns
+
+- `Integer`: Symmetry factor of `t`.
+"""
 const σ = symmetry
 
 """
@@ -1291,6 +1654,21 @@ const σ = symmetry
 
 The density `γ(t)` of a rooted tree, i.e., the product over all vertices of `t`
 of the order of the subtree rooted at that vertex.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to inspect.
+
+# Returns
+
+- `Integer`: Density of `t`; the empty tree has density one.
+
+# Examples
+
+```jldoctest
+julia> density(rootedtree([1, 2, 2]))
+3
+```
 
 Reference: Section 301 of
 - Butcher, John Charles.
@@ -1304,9 +1682,23 @@ function density(t::AbstractRootedTree)
     for subtree in SubtreeIterator(t)
         result *= density(subtree)
     end
-    result
+    return result
 end
 
+"""
+    γ(t::AbstractRootedTree)
+
+Alias for [`density`](@ref). Return the product of the orders of the subtrees
+rooted at every vertex of `t`.
+
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to inspect.
+
+# Returns
+
+- `Integer`: Density of `t`.
+"""
 const γ = density
 
 """
@@ -1314,13 +1706,28 @@ const γ = density
 
 The number of monotonic labelings of `t` not equivalent under the symmetry group.
 
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to label.
+
+# Returns
+
+- `Integer`: Number of inequivalent monotonic labelings.
+
+# Examples
+
+```jldoctest
+julia> α(rootedtree([1, 2, 2]))
+1
+```
+
 Reference: Section 302 of
 - Butcher, John Charles.
   Numerical methods for ordinary differential equations.
   John Wiley & Sons, 2008.
 """
 function α(t::AbstractRootedTree)
-    div(factorial(order(t)), σ(t) * γ(t))
+    return div(factorial(order(t)), σ(t) * γ(t))
 end
 
 """
@@ -1328,13 +1735,28 @@ end
 
 The total number of labelings of `t` not equivalent under the symmetry group.
 
+# Arguments
+
+- `t::AbstractRootedTree`: Rooted tree to label.
+
+# Returns
+
+- `Integer`: Number of inequivalent labelings.
+
+# Examples
+
+```jldoctest
+julia> β(rootedtree([1, 2, 2]))
+3
+```
+
 Reference: Section 302 of
 - Butcher, John Charles.
   Numerical methods for ordinary differential equations.
   John Wiley & Sons, 2008.
 """
 function β(t::AbstractRootedTree)
-    div(factorial(order(t)), σ(t))
+    return div(factorial(order(t)), σ(t))
 end
 
 # additional representation and construction methods
@@ -1354,7 +1776,7 @@ Reference: Section 301 of
 function Base.:∘(t1::RootedTree, t2::RootedTree)
     offset = first(t1.level_sequence) - first(t2.level_sequence) + 1
     level_sequence = vcat(t1.level_sequence, t2.level_sequence .+ offset)
-    rootedtree(level_sequence)
+    return rootedtree(level_sequence)
 end
 
 """
@@ -1364,6 +1786,27 @@ Compute the non-associative Butcher product `t = t1 ∘ t2` of rooted trees
 in-place. It is formed by adding an edge from the root of `t1` to the root
 of `t2`.
 
+# Arguments
+
+- `t::RootedTree`: Mutable destination with enough storage for the result.
+- `t1::RootedTree`: Left factor of the Butcher product.
+- `t2::RootedTree`: Right factor of the Butcher product.
+
+# Returns
+
+- `RootedTree`: The mutated destination `t`, in canonical representation.
+
+# Examples
+
+```jldoctest
+julia> t = rootedtree([1]);
+
+julia> butcher_product!(t, rootedtree([1]), rootedtree([1]));
+
+julia> butcher_representation(t)
+"[τ]"
+```
+
 See also [`∘`](@ref) (available as `\\circ` plus TAB).
 
 Reference: Section 301 of
@@ -1371,8 +1814,10 @@ Reference: Section 301 of
   Numerical methods for ordinary differential equations.
   John Wiley & Sons, 2016.
 """
-function butcher_product!(t::RootedTree,
-                          t1::RootedTree, t2::RootedTree)
+function butcher_product!(
+        t::RootedTree,
+        t1::RootedTree, t2::RootedTree
+    )
     offset = first(t1.level_sequence) - first(t2.level_sequence) + 1
 
     unsafe_resize!(t, order(t1) + order(t2))
@@ -1397,12 +1842,22 @@ end
 """
     butcher_representation(t::RootedTree)
 
-Returns the representation of `t::RootedTree` introduced by Butcher as a string.
+Return the representation of `t::RootedTree` introduced by Butcher as a string.
 Thus, the rooted tree consisting whose only vertex is the root itself is
 represented as `τ`. The representation of other trees is defined recursively;
 if `t₁, t₂, ... tₙ` are the [`subtrees`](@ref) of the rooted tree `t`, it is
 represented as `t = [t₁ t₂ ... tₙ]`. If multiple subtrees are the same, their
 number of occurrences is written as a power.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree to represent.
+- `normalize::Bool=true`: Whether repeated leaf subtrees should be written as
+  superscript powers.
+
+# Returns
+
+- `String`: Butcher bracket representation of `t`.
 
 # Examples
 
@@ -1459,13 +1914,57 @@ function butcher_representation(t::RootedTree, normalize::Bool = true)
     return result
 end
 
-@deprecate elementary_differential(t::RootedTree) elementary_differential_latexstring(t)
+"""
+    elementary_differential(t::RootedTree)
+
+Deprecated alias for [`elementary_differential_latexstring`](@ref).
+
+Use [`elementary_differential_latexstring`](@ref) for new code.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose elementary differential is represented.
+
+# Returns
+
+- `LaTeXString`: Deprecated elementary-differential representation.
+
+# Examples
+
+```jldoctest
+julia> elementary_differential(rootedtree([1])) isa AbstractString
+true
+```
+"""
+function elementary_differential(t::RootedTree)
+    Base.depwarn(
+        "`elementary_differential(t::RootedTree)` is deprecated; use " *
+            "`elementary_differential_latexstring(t)` instead.",
+        :elementary_differential
+    )
+    return elementary_differential_latexstring(t)
+end
 
 """
     elementary_differential_latexstring(t::RootedTree)
 
 Returns the elementary differential as a `LaTeXString`
 from the package [LaTeXStrings.jl](https://github.com/JuliaStrings/LaTeXStrings.jl).
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree to represent.
+
+# Returns
+
+- `LaTeXString`: LaTeX representation of the elementary differential.
+
+# Examples
+
+```jldoctest
+julia> elementary_differential_latexstring(rootedtree([1])) isa AbstractString
+true
+```
 
 """
 function elementary_differential_latexstring(t::RootedTree)
@@ -1502,6 +2001,21 @@ end
 
 Returns the elementary_weight as a `LaTeXString`
 from the package [LaTeXStrings.jl](https://github.com/JuliaStrings/LaTeXStrings.jl).
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree to represent.
+
+# Returns
+
+- `LaTeXString`: LaTeX representation of the elementary weight.
+
+# Examples
+
+```jldoctest
+julia> elementary_weight_latexstring(rootedtree([1])) isa AbstractString
+true
+```
 """
 function elementary_weight_latexstring(t::RootedTree)
     # Creating the alphabet for the indices
@@ -1526,7 +2040,7 @@ function elementary_weight_latexstring(t::RootedTree)
     indices = vcat(indices, idx)
     push!(substrings, substring)
 
-    pushfirst!(substrings, "\\sum_{$(join(indices,", "))}b_{$(first_index)}")
+    pushfirst!(substrings, "\\sum_{$(join(indices, ", "))}b_{$(first_index)}")
     return latexstring(join(substrings))
 end
 
@@ -1581,41 +2095,51 @@ include("latexify.jl")
 include("plot_recipes.jl")
 include("time_integration_methods.jl")
 
-function __init__()
-    # canonical_representation!
-    Threads.resize_nthreads!(CANONICAL_REPRESENTATION_BUFFER,
-                             Vector{Int}(undef, BUFFER_LENGTH))
+@setup_workload begin
+    @compile_workload begin
+        t = RootedTree(Int[1, 2, 3, 2], true)
+        butcher_representation(t)
+        order(t)
+        symmetry(t)
 
-    # PartitionIterator
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_FOREST_T,
-                             Vector{Int}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_FOREST_T_COLORS,
-                             Vector{Bool}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_FOREST_LEVEL_SEQUENCE,
-                             Vector{Int}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_FOREST_COLOR_SEQUENCE,
-                             Vector{Bool}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_SKELETON,
-                             Vector{Int}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_SKELETON_COLORS,
-                             Vector{Bool}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_EDGE_SET,
-                             Vector{Bool}(undef, BUFFER_LENGTH))
-    Threads.resize_nthreads!(PARTITION_ITERATOR_BUFFER_EDGE_SET_TMP,
-                             Vector{Bool}(undef, BUFFER_LENGTH))
+        A = [0 0; 1 // 2 0]
+        b = [1 // 2, 1 // 2]
+        rk = RungeKuttaMethod(A, b)
+        elementary_weight(t, rk)
 
-    @static if !isdefined(Base, :get_extension)
-        @require Plots="91a5bcdd-55d7-5caf-9e0b-520d859cae80" begin
-            include("../ext/PlotsExt.jl")
+        for tree in RootedTreeIterator(3)
+            order(tree)
         end
-    end
 
+        colored = ColoredRootedTree(Int[1, 2], Bool[false, true], true)
+        symmetry(colored)
+        ark = AdditiveRungeKuttaMethod([A, A], [b, b])
+        residual_order_condition(colored, ark)
+    end
+end
+
+function initialize_thread_buffers!(buffers::Vector{Vector{T}}) where {T}
+    resize!(buffers, Threads.nthreads())
+    for index in eachindex(buffers)
+        buffers[index] = Vector{T}(undef, BUFFER_LENGTH)
+    end
     return nothing
 end
 
-# explicit precompilation on Julia v1.8 and newer
-@static if VERSION >= v"1.8"
-    include("precompile.jl")
+function __init__()
+    initialize_thread_buffers!(CANONICAL_REPRESENTATION_BUFFER)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_FOREST_T)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_FOREST_T_COLORS)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_FOREST_LEVEL_SEQUENCE)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_FOREST_COLOR_SEQUENCE)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_SKELETON)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_SKELETON_COLORS)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_EDGE_SET)
+    initialize_thread_buffers!(PARTITION_ITERATOR_BUFFER_EDGE_SET_TMP)
+
+    return nothing
 end
+# explicit precompilation
+include("precompile.jl")
 
 end # module

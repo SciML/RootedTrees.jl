@@ -1,4 +1,3 @@
-
 abstract type AbstractTimeIntegrationMethod end
 
 """
@@ -7,16 +6,42 @@ abstract type AbstractTimeIntegrationMethod end
 Represent a Runge-Kutta method with Butcher coefficients `A`, `b`, and `c`.
 If `c` is not provided, the usual "row sum" requirement of consistency with
 autonomous problems is applied.
+
+# Fields
+
+- `A`: Stage-coefficient matrix.
+- `b`: Final-update weights.
+- `c`: Stage abscissae.
+
+# Arguments
+
+- `A`: Square matrix of stage coefficients.
+- `b`: Final-update weights, one per stage.
+- `c=vec(sum(A, dims=2))`: Stage abscissae, one per stage. The default uses row
+  sums of `A`.
+
+# Examples
+
+```jldoctest
+julia> rk = RungeKuttaMethod([0.0 0.0; 1.0 0.0], [0.5, 0.5]);
+
+julia> rk.c
+2-element Vector{Float64}:
+ 0.0
+ 1.0
+```
 """
 struct RungeKuttaMethod{T, MatT <: AbstractMatrix{T}, VecT <: AbstractVector{T}} <:
-       AbstractTimeIntegrationMethod
+    AbstractTimeIntegrationMethod
     A::MatT
     b::VecT
     c::VecT
 end
 
-function RungeKuttaMethod(A::AbstractMatrix, b::AbstractVector,
-                          c::AbstractVector = vec(sum(A, dims = 2)))
+function RungeKuttaMethod(
+        A::AbstractMatrix, b::AbstractVector,
+        c::AbstractVector = vec(sum(A, dims = 2))
+    )
     T = promote_type(eltype(A), eltype(b), eltype(c))
     _A = T.(A)
     _b = T.(b)
@@ -28,7 +53,7 @@ Base.eltype(rk::RungeKuttaMethod{T}) where {T} = T
 
 function Base.show(io::IO, rk::RungeKuttaMethod)
     print(io, "RungeKuttaMethod{", eltype(rk), "}")
-    if get(io, :compact, false)
+    return if get(io, :compact, false)
         print(io, "(")
         show(io, rk.A)
         print(io, ", ")
@@ -52,7 +77,18 @@ end
     elementary_weight(t::RootedTree, A::AbstractMatrix, b::AbstractVector, c::AbstractVector)
 
 Compute the elementary weight Φ(`t`) of the [`RungeKuttaMethod`](@ref) `rk`
-with Butcher coefficients `A, b, c` for a rooted tree `t``.
+with Butcher coefficients `A, b, c` for a rooted tree `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose weight is evaluated.
+- `rk::RungeKuttaMethod`: Runge-Kutta coefficients used for the evaluation.
+- `A`, `b`, `c`: Alternative coefficient arguments used by the compatibility
+  method; they are passed to [`RungeKuttaMethod`](@ref).
+
+# Returns
+
+- `Number`: Elementary weight of `t` for the supplied method.
 
 Reference: Section 312 of
 - Butcher, John Charles.
@@ -60,13 +96,15 @@ Reference: Section 312 of
   John Wiley & Sons, 2008.
 """
 function elementary_weight(t::RootedTree, rk::RungeKuttaMethod)
-    dot(rk.b, derivative_weight(t, rk))
+    return dot(rk.b, derivative_weight(t, rk))
 end
 
 # TODO: Deprecate also this method?
-function elementary_weight(t::RootedTree, A::AbstractMatrix, b::AbstractVector,
-                           c::AbstractVector)
-    elementary_weight(t, RungeKuttaMethod(A, b, c))
+function elementary_weight(
+        t::RootedTree, A::AbstractMatrix, b::AbstractVector,
+        c::AbstractVector
+    )
+    return elementary_weight(t, RungeKuttaMethod(A, b, c))
 end
 
 """
@@ -74,6 +112,15 @@ end
 
 Compute the derivative weight (ΦᵢD)(`t`) of the [`RungeKuttaMethod`](@ref) `rk`
 with Butcher coefficients `A, b, c` for the rooted tree `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose derivative weight is evaluated.
+- `rk::RungeKuttaMethod`: Runge-Kutta coefficients used for the evaluation.
+
+# Returns
+
+- `AbstractVector`: Derivative weight for each stage of `rk`.
 
 Reference: Section 312 of
 - Butcher, John Charles.
@@ -97,10 +144,14 @@ function derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
 end
 
 # TODO: Deprecations introduced in v2
-@deprecate derivative_weight(t::RootedTree, A, b, c) derivative_weight(t,
-                                                                       RungeKuttaMethod(A,
-                                                                                        b,
-                                                                                        c))
+@deprecate derivative_weight(t::RootedTree, A, b, c) derivative_weight(
+    t,
+    RungeKuttaMethod(
+        A,
+        b,
+        c
+    )
+)
 
 """
     residual_order_condition(t::RootedTree, rk::RungeKuttaMethod)
@@ -110,6 +161,15 @@ The residual of the order condition
 with [`elementary_weight`](@ref) `Φ(t)`, [`density`](@ref) `γ(t)`, and
 [`symmetry`](@ref) `σ(t)` of the [`RungeKuttaMethod`](@ref) `rk` with Butcher
 coefficients `A, b, c` for the rooted tree `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose order condition is evaluated.
+- `rk::RungeKuttaMethod`: Runge-Kutta coefficients used for the evaluation.
+
+# Returns
+
+- `Number`: Residual of the order condition for `t`.
 
 Reference: Section 315 of
 - Butcher, John Charles.
@@ -122,14 +182,18 @@ function residual_order_condition(t::RootedTree, rk::RungeKuttaMethod)
     invγ = 1 // γ(t)
     invσ = 1 // σ(t)
 
-    (ew - invγ) * invσ
+    return (ew - invγ) * invσ
 end
 
 # TODO: Deprecations introduced in v2
-@deprecate residual_order_condition(t::RootedTree, A, b, c) residual_order_condition(t,
-                                                                                     RungeKuttaMethod(A,
-                                                                                                      b,
-                                                                                                      c))
+@deprecate residual_order_condition(t::RootedTree, A, b, c) residual_order_condition(
+    t,
+    RungeKuttaMethod(
+        A,
+        b,
+        c
+    )
+)
 
 """
     AdditiveRungeKuttaMethod(rks)
@@ -141,6 +205,19 @@ coefficients `As`, `bs`, and `cs`. Alternatively, you can pass a collection of
 If the `cs` are not provided, the usual "row sum" requirement of consistency
 with autonomous problems is applied.
 
+# Fields
+
+- `rks`: The Runge-Kutta method for each additive component.
+
+# Arguments
+
+- `rks`: A collection of [`RungeKuttaMethod`](@ref)s. Coefficients are promoted
+  to a shared element type.
+- `As`: A collection of stage-coefficient matrices.
+- `bs`: A collection of final-update-weight vectors.
+- `cs=map(A -> vec(sum(A, dims=2)), As)`: A collection of stage-abscissa
+  vectors; defaults to the row sums of the corresponding matrices.
+
 An additive Runge-Kutta method applied to the ODE problem
 ```math
   u'(t) = \\sum_\\nu f^\\nu(t, u(t))
@@ -148,8 +225,8 @@ An additive Runge-Kutta method applied to the ODE problem
 has the form
 ```math
 \\begin{aligned}
-  y^i &= u^n + \\Delta t \\sum_\\nu \\sum_j a^\\nu_{i,j} f^\\nu(y^i), \\\\
-  u^{n+1} &= u^n + \\Delta t \\sum_\\nu \\sum_i b^\\nu_{i} f^\\nu(y^i).
+  y^i &= u^n + \\Delta t \\sum_\\nu \\sum_j a^\\nu_{i,j} f^\\nu(t^n + c_j \\Delta t, y^j), \\\\
+  u^{n+1} &= u^n + \\Delta t \\sum_\\nu \\sum_i b^\\nu_{i} f^\\nu(t^n + c_i \\Delta t, y^i).
 \\end{aligned}
 ```
 
@@ -161,6 +238,16 @@ methods, which are applied to partitioned problems of the form
   (u^2)'(t) = f^2(t, u^1, u^2).
 ```
 
+# Examples
+
+```jldoctest
+julia> ark = AdditiveRungeKuttaMethod(
+           [[0.0;;], [1.0;;]], [[1.0], [1.0]]);
+
+julia> length(ark.rks)
+2
+```
+
 # References
 
 - A. L. Araujo, A. Murua, and J. M. Sanz-Serna.
@@ -169,7 +256,7 @@ methods, which are applied to partitioned problems of the form
   [DOI: 10.1137/S0036142995292128](https://doi.org/10.1137/S0036142995292128)
 """
 struct AdditiveRungeKuttaMethod{T, RKs <: AbstractVector{<:RungeKuttaMethod{T}}} <:
-       AbstractTimeIntegrationMethod
+    AbstractTimeIntegrationMethod
     rks::RKs
 end
 
@@ -178,12 +265,12 @@ function AdditiveRungeKuttaMethod(rks) # if not all RK methods use the same elty
     As = map(rk -> T.(rk.A), rks)
     bs = map(rk -> T.(rk.b), rks)
     cs = map(rk -> T.(rk.c), rks)
-    AdditiveRungeKuttaMethod(As, bs, cs)
+    return AdditiveRungeKuttaMethod(As, bs, cs)
 end
 
 function AdditiveRungeKuttaMethod(As, bs, cs = map(A -> vec(sum(A, dims = 2)), As))
     rks = map(RungeKuttaMethod, As, bs, cs)
-    AdditiveRungeKuttaMethod(rks)
+    return AdditiveRungeKuttaMethod(rks)
 end
 
 Base.eltype(ark::AdditiveRungeKuttaMethod{T}) where {T} = T
@@ -194,6 +281,7 @@ function Base.show(io::IO, ark::AdditiveRungeKuttaMethod)
         print(io, idx, ". ")
         show(io, rk)
     end
+    return
 end
 
 # Colored trees are used for order conditions of additive Runge-Kutta methods.
@@ -209,6 +297,16 @@ color_to_index(color::Bool) = 1 + color
 
 Compute the elementary weight Φ(`t`) of the [`AdditiveRungeKuttaMethod`](@ref)
 `ark` for a colored rooted tree `t`.
+
+# Arguments
+
+- `t::ColoredRootedTree`: Colored rooted tree whose weight is evaluated.
+- `ark::AdditiveRungeKuttaMethod`: Additive Runge-Kutta coefficients used for
+  the evaluation.
+
+# Returns
+
+- `Number`: Elementary weight of `t` for `ark`.
 
 # References
 
@@ -236,6 +334,17 @@ end
 
 Compute the derivative weight (ΦᵢD)(`t`) of the [`AdditiveRungeKuttaMethod`](@ref)
 `ark` for the colored rooted tree `t`.
+
+# Arguments
+
+- `t::ColoredRootedTree`: Colored rooted tree whose derivative weight is
+  evaluated.
+- `ark::AdditiveRungeKuttaMethod`: Additive Runge-Kutta coefficients used for
+  the evaluation.
+
+# Returns
+
+- `AbstractVector`: Derivative weight for each stage of `ark`.
 
 # References
 
@@ -272,6 +381,16 @@ with [`elementary_weight`](@ref) `Φ(t)`, [`density`](@ref) `γ(t)`, and
 [`symmetry`](@ref) `σ(t)` of the [`AdditiveRungeKuttaMethod`](@ref) `ark`
 for the colored rooted tree `t`.
 
+# Arguments
+
+- `t::ColoredRootedTree`: Colored rooted tree whose order condition is evaluated.
+- `ark::AdditiveRungeKuttaMethod`: Additive Runge-Kutta coefficients used for
+  the evaluation.
+
+# Returns
+
+- `Number`: Residual of the order condition for `t`.
+
 # References
 
 - A. L. Araujo, A. Murua, and J. M. Sanz-Serna.
@@ -287,7 +406,7 @@ function residual_order_condition(t::ColoredRootedTree, ark::AdditiveRungeKuttaM
     ew = elementary_weight(t, ark)
     T = typeof(ew)
 
-    (ew - one(T) / γ(t)) / σ(t)
+    return (ew - one(T) / γ(t)) / σ(t)
 end
 
 """
@@ -298,6 +417,31 @@ coefficients `γ`, `A`, `b`, and `c`.
 If `c` is not provided, the usual "row sum" requirement of consistency with
 autonomous problems is applied.
 
+# Fields
+
+- `γ`: Rosenbrock coupling matrix.
+- `A`: Stage-coefficient matrix.
+- `b`: Final-update weights.
+- `c`: Stage abscissae.
+
+# Arguments
+
+- `γ`: Rosenbrock coupling matrix.
+- `A`: Square stage-coefficient matrix.
+- `b`: Final-update weights, one per stage.
+- `c=vec(sum(A, dims=2))`: Stage abscissae, one per stage. The default uses row
+  sums of `A`.
+
+# Examples
+
+```jldoctest
+julia> ros = RosenbrockMethod([1.0;;], [0.0;;], [1.0]);
+
+julia> ros.c
+1-element Vector{Float64}:
+ 0.0
+```
+
 # Reference
 
 - Ernst Hairer, Gerhard Wanner.
@@ -306,16 +450,18 @@ autonomous problems is applied.
   Section IV.7
 """
 struct RosenbrockMethod{T, MatT <: AbstractMatrix{T}, VecT <: AbstractVector{T}} <:
-       AbstractTimeIntegrationMethod
+    AbstractTimeIntegrationMethod
     γ::MatT
     A::MatT
     b::VecT
     c::VecT
 end
 
-function RosenbrockMethod(γ::AbstractMatrix, A::AbstractMatrix,
-                          b::AbstractVector,
-                          c::AbstractVector = vec(sum(A, dims = 2)))
+function RosenbrockMethod(
+        γ::AbstractMatrix, A::AbstractMatrix,
+        b::AbstractVector,
+        c::AbstractVector = vec(sum(A, dims = 2))
+    )
     T = promote_type(eltype(γ), eltype(A), eltype(b), eltype(c))
     _γ = T.(γ)
     _A = T.(A)
@@ -328,7 +474,7 @@ Base.eltype(ros::RosenbrockMethod{T}) where {T} = T
 
 function Base.show(io::IO, ros::RosenbrockMethod)
     print(io, "RosenbrockMethod{", eltype(ros), "}")
-    if get(io, :compact, false)
+    return if get(io, :compact, false)
         print(io, "(")
         show(io, ros.γ)
         print(io, ", ")
@@ -356,9 +502,18 @@ end
 
 Compute the elementary weight Φ(`t`) of the [`RosenbrockMethod`](@ref) `ros`
 for a rooted tree `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose weight is evaluated.
+- `ros::RosenbrockMethod`: Rosenbrock coefficients used for the evaluation.
+
+# Returns
+
+- `Number`: Elementary weight of `t` for `ros`.
 """
 function elementary_weight(t::RootedTree, ros::RosenbrockMethod)
-    dot(ros.b, derivative_weight(t, ros))
+    return dot(ros.b, derivative_weight(t, ros))
 end
 
 """
@@ -366,6 +521,15 @@ end
 
 Compute the derivative weight (ΦᵢD)(`t`) of the [`RosenbrockMethod`](@ref) `ros`
 for the rooted tree `t`.
+
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose derivative weight is evaluated.
+- `ros::RosenbrockMethod`: Rosenbrock coefficients used for the evaluation.
+
+# Returns
+
+- `AbstractVector`: Derivative weight for each stage of `ros`.
 """
 function derivative_weight(t::RootedTree, ros::RosenbrockMethod)
     γ = ros.γ
@@ -404,6 +568,15 @@ with [`elementary_weight`](@ref) `Φ(t)`, [`density`](@ref) `γ(t)`, and
 [`symmetry`](@ref) `σ(t)` of the [`RosenbrockMethod`](@ref) `ros`
 for the rooted tree `t`.
 
+# Arguments
+
+- `t::RootedTree`: Rooted tree whose order condition is evaluated.
+- `ros::RosenbrockMethod`: Rosenbrock coefficients used for the evaluation.
+
+# Returns
+
+- `Number`: Residual of the order condition for `t`.
+
 # Reference
 
 - Ernst Hairer, Gerhard Wanner.
@@ -415,5 +588,5 @@ function residual_order_condition(t::RootedTree, ros::RosenbrockMethod)
     ew = elementary_weight(t, ros)
     T = typeof(ew)
 
-    (ew - one(T) / γ(t)) / σ(t)
+    return (ew - one(T) / γ(t)) / σ(t)
 end
