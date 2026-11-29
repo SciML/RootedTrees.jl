@@ -39,6 +39,8 @@ export partition_forest,
 export all_splittings, SplittingIterator
 
 export RungeKuttaMethod, AdditiveRungeKuttaMethod, RosenbrockMethod
+export ARKTreeIterator, NPRKTreeIterator, is_multi_colored, is_color_branching,
+    elementary_weight_nprk2, residual_nprk2
 
 abstract type AbstractRootedTree end
 
@@ -2094,6 +2096,7 @@ include("colored_trees.jl")
 include("latexify.jl")
 include("plot_recipes.jl")
 include("time_integration_methods.jl")
+include("NPRKTrees.jl")
 
 @setup_workload begin
     @compile_workload begin
