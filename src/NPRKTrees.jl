@@ -95,8 +95,8 @@ Compute the elementary weight of a nonempty, two-partition NPRK tree. For
 and second stage index of the parent. The root color is ignored.
 
 A malformed tableau, an empty tree or any other edge color raises
-`ArgumentError`. Computation uses the coefficient arithmetic and enumerates
-`s^(2n)` assignments for a tree with `n > 1` nodes.
+`ArgumentError`. Computation uses the coefficient arithmetic. For `s > 1`
+and `n > 1` nodes it enumerates `s^(2n)` stage assignments.
 
 # Examples
 
@@ -125,6 +125,10 @@ function elementary_weight_nprk2(A::AbstractArray, b::AbstractArray, tree::Color
         (color == 0) === true && return 2 * parent - 1
         (color == 1) === true && return 2 * parent
         throw(ArgumentError("NPRK edge colors must be 0 or 1"))
+    end
+    if s == 1
+        factors = Iterators.repeated(A[1, 1, 1], length(levels) - 1)
+        return foldl(*, factors; init = b[1, 1])
     end
     stage_ranges = ntuple(_ -> Base.OneTo(s), 2 * length(levels))
     return sum(Iterators.product(stage_ranges...)) do stages
