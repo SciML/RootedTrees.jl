@@ -1,65 +1,105 @@
+using Test
 using RootedTrees
-include("../src/NPRKTrees.jl")
-using .NPRKTrees
 
-### TESTS BELOW ###
-# Some tests, to delete later
+@testset "NPRK and ARK trees" begin
+    @testset "Enumeration" begin
+        for partitions in 1:4
+            # At order three, a chain has two independent edge colors and a
+            # fork has an unordered pair. ARK also colors the root.
+            forks = partitions * (partitions + 1) ÷ 2
+            @test length(NPRKTreeIterator(partitions, 1)) == 1
+            @test length(NPRKTreeIterator(partitions, 2)) == partitions
+            @test length(NPRKTreeIterator(partitions, 3)) == partitions^2 + forks
+            @test length(ARKTreeIterator(partitions, 1)) == partitions
+            @test length(ARKTreeIterator(partitions, 2)) == partitions^2
+            @test length(ARKTreeIterator(partitions, 3)) == partitions * (partitions^2 + forks)
+        end
+        @test_throws DomainError NPRKTreeIterator(0, 1)
+        @test_throws DomainError ARKTreeIterator(1, 0)
 
-# 3 stage Lobatto IIIA-IIIB pair produces an embedded NPRK method
-# test the Order conditions code:
-# 	Method 1 defined below should satisfy all 3rd order conditions
-# 	Method 2 satisfies all additive 3rd order conditions but fails the nonlinear order condition
-A1 = [[0 5//24 1//6]' [0 1//3 2//3]' [0 -1//24 1//6]']
-A2 = [[1//6 1//6 1//6]' [-1//6 1//3 5//6]' [0 0 0]']
-bvec = [1//6, 2//3, 1//6]
-cvec = [0, 1//2, 1]
-s = size(A1)[1]
-Atensor = zeros(s, s, s)
-bdiagmatrix = zeros(s,s) # method 1
-bdensematrix = zeros(s,s) # method 2
+        b = (1 // 3, 2 // 3)
+        c = (1 // 4, 3 // 4)
+        methods = [RungeKuttaMethod(fill(c[i], 1, 1), [b[i]]) for i in 1:2]
+        ark = AdditiveRungeKuttaMethod(methods)
+        for t in ARKTreeIterator(2, 1)
+            @test elementary_weight(t, ark) == b[root_color(t)]
+        end
+        for t in ARKTreeIterator(2, 2)
+            root, child = t.color_sequence
+            @test elementary_weight(t, ark) == b[root] * c[child]
+        end
+    end
 
-for i in 1:s
-	bdiagmatrix[i,i] = bvec[i]
-	for j in 1:s
-		bdensematrix[i,j] = bvec[i]//s + bvec[j]//s - 1//s^2
-		for k in 1:s
-			Atensor[i,j,k] = A1[i,j]//s + A2[i,k]//s - cvec[i]//s^2
-		end
-	end
+    @testset "Edge colors and topology" begin
+        empty_tree = rootedtree(Int[], Int[])
+        single_edge = rootedtree([1, 2], [0, 1])
+        cousins = rootedtree([1, 2, 3, 2, 3], [0, 0, 0, 0, 1])
+        fork = rootedtree([1, 2, 2], [0, 0, 1])
+        @test !is_multi_colored(empty_tree, true)
+        @test !is_multi_colored(single_edge, true)
+        @test is_multi_colored(single_edge, false)
+        @test is_multi_colored(fork, true)
+        @test !is_color_branching(cousins)
+        @test !is_color_branching(single_edge)
+        @test is_color_branching(fork)
+
+        A = zeros(Int, 2, 2, 2)
+        A[1, 1, 1] = 1
+        A[2, 1, 2] = 2
+        b = [0 1; 0 0]
+        t = rootedtree([1, 2, 3, 2], [0, 0, 1, 1])
+        # The nonzero root term fixes stages (1, 2). Its color-0 child has
+        # stages (1, 1), then the grandchild uses stage 1 and the sibling stage 2.
+        @test elementary_weight_nprk2(A, b, t) === 2
+    end
+
+    @testset "Tableau dimensions and precision" begin
+        one_node = only(NPRKTreeIterator(2, 1))
+        two_nodes = rootedtree([1, 2], [0, 1])
+        A = fill(1 // 2, 1, 1, 1)
+        b = fill(1 // 1, 1, 1)
+        @test elementary_weight_nprk2(A, b, one_node) === 1 // 1
+        @test elementary_weight_nprk2(A, b, two_nodes) === 1 // 2
+        @test elementary_weight_nprk2(view(A, :, :, :), view(b, :, :), two_nodes) === 1 // 2
+        @test elementary_weight_nprk2(Float32.(A), Float32.(b), two_nodes) === 0.5f0
+        @test residual_nprk2(A, b, two_nodes) === 0 // 1
+        @test_throws ArgumentError elementary_weight_nprk2(A, b, rootedtree([1, 2], [0, 2]))
+        for t in (one_node, two_nodes)
+            @test_throws ArgumentError elementary_weight_nprk2(A, [1], t)
+            @test_throws ArgumentError elementary_weight_nprk2(A, ones(2, 2), t)
+            @test_throws ArgumentError elementary_weight_nprk2(ones(2, 2, 2), b, t)
+            @test_throws ArgumentError elementary_weight_nprk2(ones(1, 2, 1), b, t)
+            @test_throws ArgumentError elementary_weight_nprk2(zeros(0, 0, 0), zeros(0, 0), t)
+        end
+        setprecision(BigFloat, 128) do
+            perturbation = big"2.0"^(-80)
+            b_precise = fill(1 + perturbation, 1, 1)
+            @test residual_nprk2(A, b_precise, one_node) == perturbation
+        end
+    end
+
+    @testset "Lobatto IIIA-IIIB embeddings" begin
+        # Both embeddings satisfy the additive conditions through order three.
+        # The diagonal embedding also satisfies the nonlinear mixed-fork condition.
+        A1 = [0 0 0; 5 // 24 1 // 3 -1 // 24; 1 // 6 2 // 3 1 // 6]
+        A2 = [1 // 6 -1 // 6 0; 1 // 6 1 // 3 0; 1 // 6 5 // 6 0]
+        b = [1 // 6, 2 // 3, 1 // 6]
+        c = [0, 1 // 2, 1]
+        s = length(b)
+        A = [A1[i, j] / s + A2[i, k] / s - c[i] / s^2 for i in 1:s, j in 1:s, k in 1:s]
+        diagonal = [i == j ? b[i] : 0 // 1 for i in 1:s, j in 1:s]
+        dense = [b[i] / s + b[j] / s - 1 // s^2 for i in 1:s, j in 1:s]
+
+        @test count(is_color_branching, NPRKTreeIterator(2, 3)) == 1
+        for order in 1:3, t in NPRKTreeIterator(2, order)
+            @test iszero(residual_nprk2(A, diagonal, t))
+            if is_color_branching(t)
+                @test elementary_weight_nprk2(A, diagonal, t) == 1 // 3
+                @test elementary_weight_nprk2(A, dense, t) == 1 // 4
+                @test residual_nprk2(A, dense, t) == 1 // 12
+            else
+                @test iszero(residual_nprk2(A, dense, t))
+            end
+        end
+    end
 end
-
-tol = 10^-7 # tolerance for difference between lhs and rhs of order conditions |sum[b*a*a*(...)] - 1/density(t)| < tol
-for order in 1:4
-	for t in NPRKTreeIterator(2,order)
-		# print("Order $order $(t.level_sequence) $(t.color_sequence) LHS $(NPRKOrderCondition2Partitions(Atensor, bdensematrix, t)) vs RHS $(1/density(t)), Is Tree Nonlinear: $(isColorBranching(t)) \n\n")
-		print("Method 1: Order $order $(t.level_sequence) $(t.color_sequence), residual<tol: $(residualNPRK2(Atensor, bdiagmatrix, t) < tol), Is Tree Nonlinear: $(isColorBranching(t)) \n\n")
-	end
-end
-for order in 1:4
-	for t in NPRKTreeIterator(2,order)
-		# print("Order $order $(t.level_sequence) $(t.color_sequence) LHS $(NPRKOrderCondition2Partitions(Atensor, bdensematrix, t)) vs RHS $(1/density(t)), Is Tree Nonlinear: $(isColorBranching(t)) \n\n")
-		print("Method 2: Order $order $(t.level_sequence) $(t.color_sequence), residual<tol: $(residualNPRK2(Atensor, bdensematrix, t) < tol), Is Tree Nonlinear: $(isColorBranching(t)) \n\n")
-	end
-end
-
-# Verify isMultiColored and isColorBranching work properly:
-for t in NPRKTreeIterator(3,3)
-	print(t.level_sequence)
-	print(t.color_sequence)
-	print(" isMultiColored: $(isMultiColored(t,true)), isColorBranching: $(isColorBranching(t)) \n\n")
-end
-
-# Verify the correct number of ARK trees are generated for various number of partitions and orders
-for partitions in 1:4
-	for order in 1:5
-		print("ARK $partitions $order $(length(ARKTreeIterator(partitions,order))) \n\n")
-	end
-end
-
-# Verify the correct number of NPRK trees are generated for various number of partitions and orders
-for partitions in 1:4
-	for order in 1:5
-		print("NPRK $partitions $order $(length(NPRKTreeIterator(partitions,order))) \n\n")
-	end
-end
-
