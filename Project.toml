@@ -19,7 +19,7 @@ PlotsExt = "Plots"
 
 [compat]
 LaTeXStrings = "1.4"
-Latexify = "0.16.8"
+Latexify = "0.16.8, 0.17"
 LinearAlgebra = "1.10"
 PrecompileTools = "1.2.1"
 Plots = "1.41"
