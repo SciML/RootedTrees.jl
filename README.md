@@ -1,8 +1,8 @@
 # RootedTrees
 
-[![Docs-stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://SciML.github.io/RootedTrees.jl/stable)
-[![Docs-dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://SciML.github.io/RootedTrees.jl/dev)
-[![Build Status](https://github.com/SciML/RootedTrees.jl/workflows/CI/badge.svg)](https://github.com/SciML/RootedTrees.jl/actions?query=workflow%3ACI)
+[![Docs-stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://docs.sciml.ai/RootedTrees/stable)
+[![Docs-dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://docs.sciml.ai/RootedTrees/dev)
+[![Build Status](https://github.com/SciML/RootedTrees.jl/actions/workflows/Tests.yml/badge.svg)](https://github.com/SciML/RootedTrees.jl/actions/workflows/Tests.yml)
 [![Coverage Status](https://coveralls.io/repos/github/SciML/RootedTrees.jl/badge.svg?branch=main)](https://coveralls.io/github/SciML/RootedTrees.jl?branch=main)
 [![codecov](https://codecov.io/gh/SciML/RootedTrees.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/SciML/RootedTrees.jl)
 [![License: MIT](https://img.shields.io/badge/License-MIT-success.svg)](https://opensource.org/licenses/MIT)
@@ -19,7 +19,7 @@ This package also provides basic functionality for
 
 The API of RootedTrees.jl is documented in the following. Additional information
 on each function is available in their docstrings and in the
-[online documentation](https://SciML.github.io/RootedTrees.jl/stable).
+[online documentation](https://docs.sciml.ai/RootedTrees/stable).
 
 ### Construction
 
