@@ -1,7 +1,7 @@
 # RootedTrees
 
-[![Docs-stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://docs.sciml.ai/RootedTrees/stable)
-[![Docs-dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://docs.sciml.ai/RootedTrees/dev)
+[![Docs-stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://SciML.github.io/RootedTrees.jl/stable)
+[![Docs-dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://SciML.github.io/RootedTrees.jl/dev)
 [![Build Status](https://github.com/SciML/RootedTrees.jl/actions/workflows/Tests.yml/badge.svg)](https://github.com/SciML/RootedTrees.jl/actions/workflows/Tests.yml)
 [![Coverage Status](https://coveralls.io/repos/github/SciML/RootedTrees.jl/badge.svg?branch=main)](https://coveralls.io/github/SciML/RootedTrees.jl?branch=main)
 [![codecov](https://codecov.io/gh/SciML/RootedTrees.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/SciML/RootedTrees.jl)
@@ -19,7 +19,7 @@ This package also provides basic functionality for
 
 The API of RootedTrees.jl is documented in the following. Additional information
 on each function is available in their docstrings and in the
-[online documentation](https://docs.sciml.ai/RootedTrees/stable).
+[online documentation](https://SciML.github.io/RootedTrees.jl/stable).
 
 ### Construction
 
