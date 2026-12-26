@@ -74,10 +74,10 @@ function latexify(t::BicoloredRootedTree)
         substrings = split(s, "[")
         strings = String[]
         for (color, substring) in zip(t.color_sequence, substrings)
-            if color == false
-                push!(strings, substring * "[.")
-            elseif color == true
+            if color
                 push!(strings, substring * "[o")
+            else
+                push!(strings, substring * "[.")
             end
         end
         # We still need to add the last part dropped by `zip`.
