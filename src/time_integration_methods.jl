@@ -1,3 +1,5 @@
+using LinearAlgebra: mul!
+
 abstract type AbstractTimeIntegrationMethod end
 
 """
@@ -140,6 +142,39 @@ function derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
         result = result .* tmp
     end
 
+    return result
+end
+
+const DenseWeightNumber = Union{Float32, Float64, Rational{Int}}
+
+function derivative_weight(
+        t::RootedTree, rk::RungeKuttaMethod{T, Matrix{T}, Vector{T}}
+    ) where {T <: DenseWeightNumber}
+    stages = length(rk.c)
+    size(rk.A) == (stages, stages) ||
+        return invoke(derivative_weight, Tuple{RootedTree, RungeKuttaMethod}, t, rk)
+    return dense_derivative_weight(t, rk, stages)
+end
+
+weight_matrix(rk::RungeKuttaMethod, subtree) = rk.A
+
+function dense_derivative_weight(t, method, stages)
+    T = eltype(method)
+    result = Vector{T}(undef, stages)
+    order(t) <= 1 && return fill!(result, one(T))
+    scratch = Matrix{T}(undef, stages, order(t))
+    return dense_derivative_weight!(result, scratch, 2, t, method)
+end
+
+function dense_derivative_weight!(result, scratch, column, t, method)
+    fill!(result, one(eltype(result)))
+    for subtree in SubtreeIterator(t)
+        child = view(scratch, :, column)
+        dense_derivative_weight!(child, scratch, column + 1, subtree, method)
+        tmp = view(scratch, :, 1)
+        mul!(tmp, weight_matrix(method, subtree), child)
+        result .*= tmp
+    end
     return result
 end
 
@@ -370,6 +405,20 @@ function derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
     end
 
     return result
+end
+
+function derivative_weight(
+        t::ColoredRootedTree,
+        ark::AdditiveRungeKuttaMethod{T, Vector{RungeKuttaMethod{T, Matrix{T}, Vector{T}}}}
+    ) where {T <: DenseWeightNumber}
+    stages = length(first(ark.rks).c)
+    all(rk -> size(rk.A) == (stages, stages), ark.rks) ||
+        return invoke(derivative_weight, Tuple{ColoredRootedTree, AdditiveRungeKuttaMethod}, t, ark)
+    return dense_derivative_weight(t, ark, stages)
+end
+
+function weight_matrix(ark::AdditiveRungeKuttaMethod, subtree)
+    return ark.rks[color_to_index(first(subtree.color_sequence))].A
 end
 
 """
