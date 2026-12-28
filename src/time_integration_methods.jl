@@ -130,6 +130,10 @@ Reference: Section 312 of
   John Wiley & Sons, 2008.
 """
 function derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
+    return _generic_derivative_weight(t, rk)
+end
+
+function _generic_derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
     A = rk.A
     c = rk.c
 
@@ -138,7 +142,7 @@ function derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
 
     # Iterate over all subtrees and update the `result` using recursion
     for subtree in SubtreeIterator(t)
-        tmp = A * derivative_weight(subtree, rk)
+        tmp = A * _generic_derivative_weight(subtree, rk)
         result = result .* tmp
     end
 
@@ -152,7 +156,7 @@ function derivative_weight(
     ) where {T <: DenseWeightNumber}
     stages = length(rk.c)
     size(rk.A) == (stages, stages) ||
-        return invoke(derivative_weight, Tuple{RootedTree, RungeKuttaMethod}, t, rk)
+        return _generic_derivative_weight(t, rk)
     return dense_derivative_weight(t, rk, stages)
 end
 
@@ -393,6 +397,10 @@ Compute the derivative weight (ΦᵢD)(`t`) of the [`AdditiveRungeKuttaMethod`](
   Section 312
 """
 function derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
+    return _generic_derivative_weight(t, ark)
+end
+
+function _generic_derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
     # Initialize `result` with the identity element of pointwise multiplication `.*`
     c = first(ark.rks).c
     result = zero(c) .+ one(eltype(c))
@@ -400,7 +408,7 @@ function derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
     # Iterate over all subtrees and update the `result` using recursion
     for subtree in SubtreeIterator(t)
         A = ark.rks[color_to_index(first(subtree.color_sequence))].A
-        tmp = A * derivative_weight(subtree, ark)
+        tmp = A * _generic_derivative_weight(subtree, ark)
         result = result .* tmp
     end
 
@@ -413,7 +421,7 @@ function derivative_weight(
     ) where {T <: DenseWeightNumber}
     stages = length(first(ark.rks).c)
     all(rk -> size(rk.A) == (stages, stages), ark.rks) ||
-        return invoke(derivative_weight, Tuple{ColoredRootedTree, AdditiveRungeKuttaMethod}, t, ark)
+        return _generic_derivative_weight(t, ark)
     return dense_derivative_weight(t, ark, stages)
 end
 
