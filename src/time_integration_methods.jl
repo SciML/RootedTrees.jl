@@ -1,5 +1,3 @@
-using LinearAlgebra: mul!
-
 abstract type AbstractTimeIntegrationMethod end
 
 """
@@ -130,7 +128,7 @@ Reference: Section 312 of
   John Wiley & Sons, 2008.
 """
 function derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
-    return _generic_derivative_weight(t, rk)
+    return rk isa DenseWeightRK ? dense_derivative_weight(t, rk) : _generic_derivative_weight(t, rk)
 end
 
 function _generic_derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
@@ -149,35 +147,28 @@ function _generic_derivative_weight(t::RootedTree, rk::RungeKuttaMethod)
     return result
 end
 
-const DenseWeightNumber = Union{Float32, Float64, Rational{Int}}
+const DenseWeightRK = RungeKuttaMethod{T, Matrix{T}, Vector{T}} where {T <: Union{Float32, Float64, Rational{Int}}}
 
-function derivative_weight(
-        t::RootedTree, rk::RungeKuttaMethod{T, Matrix{T}, Vector{T}}
-    ) where {T <: DenseWeightNumber}
-    stages = length(rk.c)
-    size(rk.A) == (stages, stages) ||
-        return _generic_derivative_weight(t, rk)
-    return dense_derivative_weight(t, rk, stages)
-end
-
+weight_tableaux(rk::RungeKuttaMethod) = (rk,)
 weight_matrix(rk::RungeKuttaMethod, subtree) = rk.A
 
-function dense_derivative_weight(t, method, stages)
-    T = eltype(method)
-    result = Vector{T}(undef, stages)
-    order(t) <= 1 && return fill!(result, one(T))
-    scratch = Matrix{T}(undef, stages, order(t))
-    return dense_derivative_weight!(result, scratch, 2, t, method)
+function dense_derivative_weight(t, method)
+    tableaux = weight_tableaux(method)
+    stages = length(first(tableaux).c)
+    all(rk -> size(rk.A) == (stages, stages), tableaux) ||
+        return _generic_derivative_weight(t, method)
+    order(t) <= 1 && return ones(eltype(method), stages)
+    scratch = Matrix{eltype(method)}(undef, stages, order(t))
+    return dense_derivative_weight!(similar(scratch, stages), scratch, 2, t, method)
 end
 
 function dense_derivative_weight!(result, scratch, column, t, method)
     fill!(result, one(eltype(result)))
+    tmp = view(scratch, :, 1)
     for subtree in SubtreeIterator(t)
         child = view(scratch, :, column)
         dense_derivative_weight!(child, scratch, column + 1, subtree, method)
-        tmp = view(scratch, :, 1)
-        mul!(tmp, weight_matrix(method, subtree), child)
-        result .*= tmp
+        result .*= mul!(tmp, weight_matrix(method, subtree), child)
     end
     return result
 end
@@ -397,7 +388,7 @@ Compute the derivative weight (ΦᵢD)(`t`) of the [`AdditiveRungeKuttaMethod`](
   Section 312
 """
 function derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
-    return _generic_derivative_weight(t, ark)
+    return ark.rks isa Vector{<:DenseWeightRK} ? dense_derivative_weight(t, ark) : _generic_derivative_weight(t, ark)
 end
 
 function _generic_derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)
@@ -415,19 +406,9 @@ function _generic_derivative_weight(t::ColoredRootedTree, ark::AdditiveRungeKutt
     return result
 end
 
-function derivative_weight(
-        t::ColoredRootedTree,
-        ark::AdditiveRungeKuttaMethod{T, Vector{RungeKuttaMethod{T, Matrix{T}, Vector{T}}}}
-    ) where {T <: DenseWeightNumber}
-    stages = length(first(ark.rks).c)
-    all(rk -> size(rk.A) == (stages, stages), ark.rks) ||
-        return _generic_derivative_weight(t, ark)
-    return dense_derivative_weight(t, ark, stages)
-end
-
-function weight_matrix(ark::AdditiveRungeKuttaMethod, subtree)
-    return ark.rks[color_to_index(first(subtree.color_sequence))].A
-end
+weight_tableaux(ark::AdditiveRungeKuttaMethod) = ark.rks
+weight_matrix(ark::AdditiveRungeKuttaMethod, subtree) =
+    ark.rks[color_to_index(first(subtree.color_sequence))].A
 
 """
     residual_order_condition(t::ColoredRootedTree, ark::AdditiveRungeKuttaMethod)

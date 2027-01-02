@@ -6,7 +6,7 @@ structures, and evaluate order conditions for time-integration methods.
 """
 module RootedTrees
 
-using LinearAlgebra: dot
+using LinearAlgebra: dot, mul!
 
 using LaTeXStrings: LaTeXStrings, latexstring
 
