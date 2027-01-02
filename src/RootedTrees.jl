@@ -693,17 +693,19 @@ Base.length(iter::RootedTreeIterator) = _iteration_length(iter)
     two = iter.t.level_sequence[1] + one(T)
     p = 1
     q = 1
-    @inbounds for i in 2:length(iter.t.level_sequence)
+    @inbounds for i in length(iter.t.level_sequence):-1:2
         if iter.t.level_sequence[i] > two
             p = i
+            break
         end
     end
     p == 1 && return nothing
 
     level_q = iter.t.level_sequence[p] - one(T)
-    @inbounds for i in 1:p
+    @inbounds for i in (p - 1):-1:1
         if iter.t.level_sequence[i] == level_q
             q = i
+            break
         end
     end
 
