@@ -1,6 +1,25 @@
 using Test
 using RootedTrees
 using StaticArrays
+using Zygote: Zygote
+
+@testset "Reverse-mode differentiation of dense weights" begin
+    rk(x) = RungeKuttaMethod(reshape(x, 1, 1), [one(eltype(x))])
+    function ark(x)
+        return AdditiveRungeKuttaMethod([rk(x[1:1]), rk(x[2:2])])
+    end
+
+    tree = rootedtree([1, 2, 3])
+    colored = rootedtree([1, 2, 3], Bool[false, true, false])
+    @test first(Zygote.jacobian(x -> derivative_weight(tree, rk(x)), [2 // 1])) == [4;;]
+    @test first(Zygote.jacobian(x -> derivative_weight(colored, ark(x)), [2.0, 3.0])) == [3.0 2.0]
+
+    empty_tree = rootedtree(Int[])
+    @test first(Zygote.jacobian(x -> derivative_weight(empty_tree, rk(x)), [2.0])) == [0.0;;]
+
+    invalid_color = rootedtree([1, 2], [1, 3])
+    @test_throws BoundsError Zygote.jacobian(x -> derivative_weight(invalid_color, ark(x)), [2.0, 3.0])
+end
 
 # Runge-Kutta method SSPRK33 of order 3
 @testset "RungeKuttaMethod, SSPRK33" begin
